@@ -149,24 +149,29 @@ async function startServer() {
   });
 
   app.post('/api/agent/triage', async (req, res) => {
+    const isDemo = req.headers['x-demo-mode'] === 'true';
     const token = extractBearerToken(req);
-    if (!token) {
+    if (!isDemo && !token) {
       res.status(401).json({ error: 'Missing Google Workspace access token.' });
       return;
     }
     try {
-      const { userEmail, timeZone, nowIso } = req.body as {
+      const { userEmail, timeZone, nowIso, demoState } = req.body as {
         userEmail?: string;
         timeZone?: string;
         nowIso?: string;
+        demoState?: Parameters<typeof runAutonomousAgent>[0]['demoContext'];
       };
       const effectiveNow = nowIso || new Date().toISOString();
       const rangeEnd = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
-      const [emails, events] = await Promise.all([
-        fetchRecentEmails(token, 'in:inbox', 12),
-        fetchCalendarEvents(token, effectiveNow, rangeEnd, 'primary'),
-      ]);
+      const [emails, events] =
+        isDemo && demoState
+          ? [demoState.emails, demoState.events]
+          : await Promise.all([
+              fetchRecentEmails(token!, 'in:inbox', 12),
+              fetchCalendarEvents(token!, effectiveNow, rangeEnd, 'primary'),
+            ]);
 
       const result = await triageInbox({
         emails,
@@ -182,22 +187,27 @@ async function startServer() {
   });
 
   app.post('/api/agent/draft-reply', async (req, res) => {
+    const isDemo = req.headers['x-demo-mode'] === 'true';
     const token = extractBearerToken(req);
-    if (!token) {
+    if (!isDemo && !token) {
       res.status(401).json({ error: 'Missing Google Workspace access token.' });
       return;
     }
     try {
-      const { email, instruction, userEmail, timeZone, nowIso } = req.body as {
+      const { email, instruction, userEmail, timeZone, nowIso, demoState } = req.body as {
         email: Parameters<typeof draftReplyForEmail>[0]['email'];
         instruction?: string;
         userEmail?: string;
         timeZone?: string;
         nowIso?: string;
+        demoState?: Parameters<typeof runAutonomousAgent>[0]['demoContext'];
       };
       const effectiveNow = nowIso || new Date().toISOString();
       const rangeEnd = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
-      const events = await fetchCalendarEvents(token, effectiveNow, rangeEnd, 'primary');
+      const events =
+        isDemo && demoState
+          ? demoState.events
+          : await fetchCalendarEvents(token!, effectiveNow, rangeEnd, 'primary');
       const draft = await draftReplyForEmail({
         email,
         events,
@@ -213,8 +223,9 @@ async function startServer() {
   });
 
   app.post('/api/agent/draft-followup', async (req, res) => {
+    const isDemo = req.headers['x-demo-mode'] === 'true';
     const token = extractBearerToken(req);
-    if (!token) {
+    if (!isDemo && !token) {
       res.status(401).json({ error: 'Missing Google Workspace access token.' });
       return;
     }
@@ -236,18 +247,20 @@ async function startServer() {
   });
 
   app.post('/api/agent/run', async (req, res) => {
+    const isDemo = req.headers['x-demo-mode'] === 'true';
     const token = extractBearerToken(req);
-    if (!token) {
+    if (!isDemo && !token) {
       res.status(401).json({ error: 'Missing Google Workspace access token.' });
       return;
     }
     try {
-      const { prompt, userEmail, timeZone, nowIso, history } = req.body as {
+      const { prompt, userEmail, timeZone, nowIso, history, demoState } = req.body as {
         prompt?: string;
         userEmail?: string;
         timeZone?: string;
         nowIso?: string;
         history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+        demoState?: Parameters<typeof runAutonomousAgent>[0]['demoContext'];
       };
       if (!prompt || !prompt.trim()) {
         res.status(400).json({ error: 'Prompt is required.' });
@@ -255,11 +268,12 @@ async function startServer() {
       }
       const result = await runAutonomousAgent({
         prompt: prompt.trim(),
-        accessToken: token,
+        accessToken: token || 'demo',
         userEmail: userEmail || 'user',
         timeZone: timeZone || 'UTC',
         nowIso: nowIso || new Date().toISOString(),
         history,
+        demoContext: isDemo ? demoState : undefined,
       });
       res.json(result);
     } catch (err) {

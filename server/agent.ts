@@ -12,6 +12,7 @@ import type {
   AgentStepLog,
   CalendarEvent,
   EmailMessage,
+  EmailThread,
   FollowUpItem,
   TriagedEmailItem,
 } from '../src/types.ts';
@@ -596,6 +597,12 @@ const agentTools: FunctionDeclaration[] = [
   },
 ];
 
+export interface DemoAgentContext {
+  emails: EmailMessage[];
+  threads: Record<string, EmailThread>;
+  events: CalendarEvent[];
+}
+
 export async function runAutonomousAgent(params: {
   prompt: string;
   accessToken: string;
@@ -603,6 +610,7 @@ export async function runAutonomousAgent(params: {
   timeZone: string;
   nowIso: string;
   history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+  demoContext?: DemoAgentContext;
 }): Promise<AgentRunResult> {
   const ai = getAiClient();
   const steps: AgentStepLog[] = [];
@@ -666,7 +674,27 @@ Your workflow:
         if (name === 'list_inbox_emails') {
           const query = String(args.query || 'in:inbox');
           const maxResults = Number(args.maxResults || 12);
-          const emails = await fetchRecentEmails(params.accessToken, query, maxResults);
+          let emails: EmailMessage[];
+          if (params.demoContext) {
+            const qLower = query.toLowerCase();
+            emails = params.demoContext.emails.filter((e) => {
+              if (qLower.includes('is:unread') && !e.isUnread) return false;
+              const cleaned = qLower
+                .replace(/in:inbox/g, '')
+                .replace(/is:unread/g, '')
+                .trim();
+              if (!cleaned) return true;
+              return (
+                e.subject.toLowerCase().includes(cleaned) ||
+                e.fromName.toLowerCase().includes(cleaned) ||
+                e.fromEmail.toLowerCase().includes(cleaned) ||
+                e.bodyText.toLowerCase().includes(cleaned)
+              );
+            });
+            emails = emails.slice(0, maxResults);
+          } else {
+            emails = await fetchRecentEmails(params.accessToken, query, maxResults);
+          }
           steps.push({
             tool: 'Gmail · Read Inbox',
             summary: `Fetched ${emails.length} messages matching "${query}"`,
@@ -687,7 +715,18 @@ Your workflow:
           };
         } else if (name === 'get_email_thread') {
           const threadId = String(args.threadId || '');
-          const thread = await fetchEmailThread(params.accessToken, threadId);
+          const thread = params.demoContext
+            ? params.demoContext.threads[threadId] ?? {
+                id: threadId,
+                subject: '(Thread not found)',
+                snippet: '',
+                messages: [],
+                lastMessageDate: params.nowIso,
+                lastTimestamp: Date.now(),
+                isUnread: false,
+                participants: [],
+              }
+            : await fetchEmailThread(params.accessToken, threadId);
           steps.push({
             tool: 'Gmail · Read Thread',
             summary: `Inspected thread "${thread.subject}" (${thread.messages.length} messages)`,
@@ -698,7 +737,12 @@ Your workflow:
           const endIso = String(
             args.endIso || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
           );
-          const events = await fetchCalendarEvents(params.accessToken, startIso, endIso);
+          const events = params.demoContext
+            ? params.demoContext.events.filter((ev) => {
+                const t = new Date(ev.start).getTime();
+                return t >= new Date(startIso).getTime() && t <= new Date(endIso).getTime();
+              })
+            : await fetchCalendarEvents(params.accessToken, startIso, endIso);
           steps.push({
             tool: 'Calendar · Check Schedule',
             summary: `Checked ${events.length} calendar events`,
@@ -711,7 +755,9 @@ Your workflow:
           const rangeEnd = new Date(
             new Date(startDateIso).getTime() + daysAhead * 24 * 60 * 60 * 1000
           ).toISOString();
-          const events = await fetchCalendarEvents(params.accessToken, startDateIso, rangeEnd);
+          const events = params.demoContext
+            ? params.demoContext.events
+            : await fetchCalendarEvents(params.accessToken, startDateIso, rangeEnd);
           const slots = computeFreeSlots(events, startDateIso, daysAhead, durationMinutes);
           steps.push({
             tool: 'Calendar · Availability',

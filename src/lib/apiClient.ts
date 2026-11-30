@@ -109,16 +109,25 @@ export async function fetchAnalytics(
   return requestJson<WorkspaceAnalytics>(`/api/workspace/analytics?${params.toString()}`, token);
 }
 
+export interface DemoStatePayload {
+  emails: EmailMessage[];
+  threads: Record<string, EmailThread>;
+  events: CalendarEvent[];
+}
+
 export async function runInboxTriage(
   token: string,
-  userEmail: string
+  userEmail: string,
+  demoState?: DemoStatePayload
 ): Promise<{ items: TriagedEmailItem[]; proposals: AgentProposal[]; summary: string }> {
   return requestJson('/api/agent/triage', token, {
     method: 'POST',
+    headers: demoState ? { 'X-Demo-Mode': 'true' } : undefined,
     body: JSON.stringify({
       userEmail,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       nowIso: new Date().toISOString(),
+      demoState,
     }),
   });
 }
@@ -127,16 +136,19 @@ export async function draftReply(
   token: string,
   email: EmailMessage,
   instruction: string,
-  userEmail: string
+  userEmail: string,
+  demoState?: DemoStatePayload
 ): Promise<{ subject: string; body: string }> {
   return requestJson('/api/agent/draft-reply', token, {
     method: 'POST',
+    headers: demoState ? { 'X-Demo-Mode': 'true' } : undefined,
     body: JSON.stringify({
       email,
       instruction,
       userEmail,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       nowIso: new Date().toISOString(),
+      demoState,
     }),
   });
 }
@@ -144,10 +156,12 @@ export async function draftReply(
 export async function draftFollowUp(
   token: string,
   followUp: FollowUpItem,
-  userEmail: string
+  userEmail: string,
+  isDemo = false
 ): Promise<{ subject: string; body: string }> {
   return requestJson('/api/agent/draft-followup', token, {
     method: 'POST',
+    headers: isDemo ? { 'X-Demo-Mode': 'true' } : undefined,
     body: JSON.stringify({
       followUp,
       userEmail,
@@ -160,16 +174,19 @@ export async function runAgentCommand(
   token: string,
   prompt: string,
   userEmail: string,
-  history: Array<{ role: 'user' | 'assistant'; text: string }>
+  history: Array<{ role: 'user' | 'assistant'; text: string }>,
+  demoState?: DemoStatePayload
 ): Promise<AgentRunResult> {
   return requestJson('/api/agent/run', token, {
     method: 'POST',
+    headers: demoState ? { 'X-Demo-Mode': 'true' } : undefined,
     body: JSON.stringify({
       prompt,
       userEmail,
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       nowIso: new Date().toISOString(),
       history,
+      demoState,
     }),
   });
 }
