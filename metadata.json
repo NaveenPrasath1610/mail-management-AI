@@ -1,0 +1,6 @@
+{
+  "name": "Cadence",
+  "description": "Autonomous inbox and calendar agent that reads incoming emails, surfaces tasks, checks availability, schedules meetings, sends replies, and manages follow-ups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
